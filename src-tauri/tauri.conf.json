@@ -1,0 +1,4 @@
+{"productName":"Invoice App","version":"1.0.0","identifier":"com.holyserif.invoice",
+"build":{"frontendDist":"../src"},
+"app":{"withGlobalTauri":true,"windows":[{"title":"Invoices","width":1220,"height":820}]},
+"bundle":{"active":true,"targets":"all","icon":["icons/icon.png","icons/icon.ico","icons/icon.icns"]}}

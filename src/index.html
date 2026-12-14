@@ -1,0 +1,135 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Invoices</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:14px Inter,"Segoe UI",Helvetica,Arial,sans-serif;display:grid;grid-template-columns:370px 1fr;height:100vh;background:#d9dbde;color:#222}
+aside{background:#fff;overflow:auto;padding:14px}
+main{overflow:auto;padding:24px}
+input,textarea,select,button{font:inherit;padding:6px 8px;border:1px solid #bbb;border-radius:4px;background:#fff;color:#222}
+input:not([type=checkbox]),textarea,select{width:100%}
+label{display:block;margin-top:8px;color:#555;font-size:12px}
+label.c{display:inline-block;margin-right:12px;color:#222}
+button{cursor:pointer}.bar{display:flex;gap:6px;flex-wrap:wrap}
+.primary{background:#222;color:#fff}
+details{border-top:1px solid #ddd;padding:10px 0}summary{cursor:pointer;font-weight:600}
+.row{display:grid;grid-template-columns:1fr 60px 100px 34px;gap:4px;margin-top:8px}.row textarea{grid-column:1/-1}
+.rec{display:flex;gap:4px;margin-top:6px}.rec button:first-child{flex:1;text-align:left}
+.sheet{width:210mm;min-height:297mm;margin:auto;background:#fff;box-shadow:0 2px 12px #0003}
+.page{width:100%;border-collapse:collapse}.page>*>tr>td{padding:0 16mm}.gap{height:14mm}
+header{display:flex;justify-content:space-between;align-items:center;gap:20px}
+header h1{font-size:30px}header img{max-height:70px;max-width:260px}header b{font-size:28px}
+.muted{color:#888}.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.client{margin-top:18px;line-height:1.5}
+h2{font-size:23px;border-block:2px dashed #ddd;padding:10px 0;margin:8px 0 18px}
+.items{width:100%;border-collapse:collapse}.items th,.items td{text-align:right;vertical-align:top;padding:7px 0 7px 12px;white-space:nowrap}
+.items th:first-child,.items td:first-child{text-align:left;padding-left:0;width:100%;white-space:normal}
+.items small{display:block;font-size:12px;color:#666;max-width:115mm}
+h3{font-size:16px;margin:18px 0 8px}ul{columns:2;padding-left:18px;line-height:1.6}
+.foot{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-top:28px}
+.pay{font-size:12px;line-height:1.5}.tot{margin-left:auto;border-collapse:collapse;font-size:17px;font-weight:600}
+.tot td{text-align:right;padding:4px 0 4px 24px}.tot tr:not(:last-child){color:#888}.tot tr:last-child{font-size:19px}
+.terms{font-size:11px;margin-top:20px;color:#444}
+tr,li,.foot,.terms{break-inside:avoid}h3{break-after:avoid}
+@page{size:A4;margin:0}
+@media print{body{display:block;height:auto;background:#fff}aside{display:none}main{padding:0;overflow:visible}.sheet{box-shadow:none;min-height:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+</style>
+<aside>
+ <div class="bar"><button class="primary" id="pdf">Export PDF</button><button id="save">Save</button><button id="copy">Save as new</button><button id="new">New</button></div>
+ <p id="msg" role="status" class="muted"></p>
+ <details open><summary>Document</summary>
+  <label>Type<select data-k="type"><option>Invoice</option><option>Quotation</option><option value="">General</option></select></label>
+  <label>Number<input data-k="number"></label><label>Date<input type="date" data-k="date"></label>
+  <label>Client<input data-k="client"></label><label>Title<input data-k="title"></label>
+  <label>Section heading<input data-k="heading" placeholder="3 Day Shoot | 4 crew members"></label>
+ </details>
+ <details open><summary>Items</summary><label class="c"><input type="checkbox" data-k="useQty"> Apply quantity</label><div id="items"></div><p><button id="add">Add item</button></p>
+  <label>Discount (amount)<input type="number" min="0" data-k="discount"></label><label>Currency<input data-k="currency"></label>
+  <label>Deliverables (one per line)<textarea rows="4" data-k="deliverables"></textarea></label></details>
+ <details><summary>Your business</summary>
+  <label>Name<input data-k="biz"></label><label>Email or contact<input data-k="email"></label>
+  <label>Logo<input type="file" id="logo" accept="image/*"></label><button id="nologo">Remove logo</button></details>
+ <details><summary>Payment and terms</summary>
+  <label class="c"><input type="checkbox" data-k="showBank"> Show payment info</label><textarea rows="5" data-k="bank" aria-label="Payment info"></textarea>
+  <label class="c"><input type="checkbox" data-k="showTerms"> Show terms</label><textarea rows="4" data-k="terms" aria-label="Terms and conditions"></textarea></details>
+ <details><summary>Saved records</summary><input id="find" placeholder="Search client, title or number"><div id="records"></div></details>
+</aside>
+<main><div class="sheet" id="sheet"></div></main>
+<script>
+const $=s=>document.querySelector(s);
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{$('#msg').textContent='Storage is full. Use a smaller logo or delete old records.';return false}};
+const blank=()=>({id:null,type:'Invoice',number:'INV-001',date:today(),client:'',title:'',heading:'',useQty:false,items:[{name:'',desc:'',qty:1,price:''}],discount:'',currency:'LKR',deliverables:'',biz:'holyserif',email:'',logo:'',showBank:true,
+bank:'Name: W M A S Weerasinghe\nBank: NDB Bank\nBranch: Rathmalana\nAccount No: 115511331724\nContact: 0779901773',showTerms:true,
+terms:'A 50% advance payment is required upon confirmation of the project to secure the production date and commence pre-production. The remaining 50% balance is payable upon completion and delivery of the final video(s).'});
+let doc={...blank(),...load('draft',{})},records=load('records',[]),armed;
+
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num=v=>Math.max(0,Number(v)||0);
+const money=v=>v.toLocaleString('en-US',{maximumFractionDigits:2});
+const qty=i=>doc.useQty?num(i.qty):1;
+
+function preview(){
+ const d=doc,sub=d.items.reduce((t,i)=>t+qty(i)*num(i.price),0),off=Math.min(num(d.discount),sub);
+ const list=d.deliverables.split('\n').filter(x=>x.trim());
+ const date=d.date?new Date(d.date+'T00:00').toLocaleDateString('en-US',{dateStyle:'long'}):'';
+ $('#sheet').innerHTML=`<table class="page"><thead><tr><td class="gap"></td></tr></thead><tfoot><tr><td class="gap"></td></tr></tfoot><tbody><tr><td>
+ <header><h1>${esc(d.type.toUpperCase())}</h1><div>${d.logo?`<img src="${esc(d.logo)}" alt="Logo">`:`<b>${esc(d.biz)}</b>`}<div class="muted">${esc(d.email)}</div></div></header>
+ <div class="client">${d.client?`Client:<br><b class="muted">${esc(d.client)}</b><br>`:''}${date}${d.number?`<br>No. ${esc(d.number)}`:''}</div>
+ <h2>${esc(d.title||'Untitled project')}</h2>
+ <table class="items"><tr><th><big>${esc(d.heading)}</big></th>${d.useQty?'<th>Qty</th><th>Rate</th>':''}<th>PRICE (${esc(d.currency)})</th></tr>
+ ${d.items.map(i=>`<tr><td><b>${esc(i.name)}</b><small class="pre">${esc(i.desc)}</small></td>${d.useQty?`<td>${qty(i)}</td><td>${money(num(i.price))}</td>`:''}<td>${money(qty(i)*num(i.price))}</td></tr>`).join('')}</table>
+ ${list.length?`<h3>Deliverables</h3><ul>${list.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+ <div class="foot">${d.showBank?`<div class="pay"><span class="muted">Payment Info</span><div class="pre">${esc(d.bank)}</div></div>`:''}
+ <table class="tot">${off?`<tr><td>Sub Total:</td><td>${money(sub)}</td></tr><tr><td>Discount:</td><td>(${money(off)})</td></tr>`:''}<tr><td>Grand Total:</td><td>${money(sub-off)}</td></tr></table></div>
+ ${d.showTerms?`<p class="terms pre">${esc(d.terms)}</p>`:''}</td></tr></tbody></table>`;
+}
+function changed(){preview();store('draft',doc)}
+function form(){
+ document.querySelectorAll('[data-k]').forEach(e=>e.type==='checkbox'?e.checked=doc[e.dataset.k]:e.value=doc[e.dataset.k]);
+ $('#items').innerHTML=doc.items.map((i,n)=>`<div class="row" data-n="${n}"><input data-f="name" placeholder="Item" value="${esc(i.name)}"><input data-f="qty" type="number" min="0" aria-label="Quantity" value="${esc(i.qty)}" ${doc.useQty?'':'disabled'}><input data-f="price" type="number" min="0" placeholder="Price" value="${esc(i.price)}"><button data-del="${n}" aria-label="Remove item">×</button><textarea data-f="desc" rows="2" placeholder="Description (optional)">${esc(i.desc)}</textarea></div>`).join('');
+ changed();
+}
+function list(){
+ const q=$('#find').value.toLowerCase();
+ $('#records').innerHTML=records.filter(r=>[r.client,r.title,r.number].join(' ').toLowerCase().includes(q)).map(r=>`<div class="rec"><button data-open="${r.id}">${esc(r.number)} · ${esc(r.client||r.title||'Untitled')}<br><small class="muted">${esc(r.type||'General')}, ${esc(r.date)}</small></button><button data-rm="${r.id}">${armed==r.id?'Confirm':'Delete'}</button></div>`).join('')||'<p class="muted">No records yet. Press Save to keep one.</p>';
+}
+function save(asNew){
+ const next={...structuredClone(doc),id:!asNew&&doc.id||Date.now().toString()};
+ const all=[next,...records.filter(r=>r.id!==next.id)];
+ if(!store('records',all))return;
+ records=all;doc=next;changed();list();$('#msg').textContent='Saved '+doc.number;
+}
+const nextNo=n=>/\d+$/.test(n)?n.replace(/\d+$/,x=>String(+x+1).padStart(x.length,'0')):n;
+
+$('aside').addEventListener('input',e=>{
+ const t=e.target,{k,f}=t.dataset;
+ if(k){doc[k]=t.type==='checkbox'?t.checked:t.value;k==='useQty'?form():changed()}
+ else if(f){doc.items[t.closest('.row').dataset.n][f]=t.value;changed()}
+ else if(t.id==='find')list();
+});
+$('aside').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const {del,open,rm}=b.dataset;
+ if(del){doc.items.splice(del,1);form()}
+ if(open){doc={...blank(),...structuredClone(records.find(r=>r.id===open))};form()}
+ if(rm){if(armed===rm){const all=records.filter(r=>r.id!==rm);if(store('records',all)){records=all;if(doc.id===rm){doc.id=null;changed()}}armed=null}else armed=rm;list()}
+});
+$('#add').onclick=()=>{doc.items.push({name:'',desc:'',qty:1,price:''});form()};
+$('#save').onclick=()=>save(false);
+$('#copy').onclick=()=>{doc.number=nextNo(doc.number);save(true);form()};
+$('#new').onclick=()=>{const {biz,email,logo,bank,terms,showBank,showTerms,currency,type,useQty}=doc;
+ const last=records[0]?.number||doc.number;
+ doc={...blank(),biz,email,logo,bank,terms,showBank,showTerms,currency,type,useQty,number:nextNo(last)};form();$('#msg').textContent='New document. Save keeps it in records.'};
+$('#nologo').onclick=()=>{doc.logo='';$('#logo').value='';changed()};
+$('#logo').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{const img=await createImageBitmap(file),s=Math.min(1,800/img.width,300/img.height),c=document.createElement('canvas');
+  c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  doc.logo=c.toDataURL('image/png');changed()}catch{$('#msg').textContent='Could not read that image. Use a PNG or JPG.'}
+};
+$('#pdf').onclick=async()=>{
+ document.title=[doc.type||'Document',doc.number,doc.client].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g,'');
+ try{window.__TAURI__?await window.__TAURI__.core.invoke('print_page'):window.print()}catch(e){$('#msg').textContent='Print failed: '+e}
+};
+form();list();
+</script></html>
